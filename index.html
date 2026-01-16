@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Javin GPA & Grade Planner</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background:#f5f5f5; }
+    h1, h2 { margin-top: 0.5em; }
+    .layout { display:flex; min-height:100vh; }
+    .main { flex:3; padding:20px; }
+    .sidebar { flex:1; border-left:1px solid #ddd; background:#ffffff; display:flex; flex-direction:column; }
+    .card { background:white; padding:15px 20px; margin-bottom:20px; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,0.08); }
+    label { display:block; margin-top:6px; font-size:0.9rem; }
+    input, select, textarea { padding:4px 6px; margin-top:2px; font-size:0.9rem; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font-size:0.85rem; }
+    th, td { border:1px solid #ddd; padding:6px; text-align:center; }
+    th { background:#eee; }
+    button { margin-top:6px; padding:6px 10px; font-size:0.85rem; cursor:pointer; }
+    .small { font-size:0.8rem; color:#555; }
+    .row { display:flex; flex-wrap:wrap; gap:10px; }
+    .row > div { flex:1 1 150px; }
+    .highlight { font-weight:bold; color:#006400; }
+    .danger { color:#b00020; font-weight:bold; }
+    .modal-backdrop {
+      position:fixed; inset:0; background:rgba(0,0,0,0.4); display:none; align-items:center; justify-content:center; z-index:10;
+    }
+    .modal {
+      background:white; padding:15px; border-radius:8px; max-width:700px; width:95%; max-height:80vh; overflow:auto;
+      box-shadow:0 2px 10px rgba(0,0,0,0.3);
+    }
+    .modal h3 { margin-top:0; }
+    .cat-block { border:1px solid #ddd; padding:8px; margin-bottom:8px; border-radius:6px; }
+    .cat-block h4 { margin:0 0 4px 0; font-size:0.9rem; }
+    .cat-assign { font-size:0.8rem; margin-top:2px; }
+    .assistant-header { padding:10px 12px; border-bottom:1px solid #ddd; font-weight:bold; }
+    .assistant-body { flex:1; padding:10px 12px; overflow-y:auto; font-size:0.85rem; }
+    .assistant-input { padding:10px 12px; border-top:1px solid #ddd; }
+    .msg-user { text-align:right; margin:4px 0; }
+    .msg-user span { display:inline-block; background:#0078d4; color:white; padding:4px 8px; border-radius:10px; }
+    .msg-bot { text-align:left; margin:4px 0; }
+    .msg-bot span { display:inline-block; background:#f0f0f0; padding:4px 8px; border-radius:10px; }
+  </style>
+</head>
+<body>
+
+<div class="layout">
+  <div class="main">
+    <h1>Javin GPA & Grade Planner</h1>
+
+    <div class="card">
+      <h2>Overall GPA</h2>
+      <p class="small">AP = +10, Honors = +8, Regular = +0 (capped at 100). Target weighted GPA cap: 91.</p>
+      <p id="overallGPA"></p>
+    </div>
+
+    <div class="card">
+      <h2>Classes</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Course</th>
+            <th>Level</th>
+            <th>MP1</th>
+            <th>MP2</th>
+            <th>MP3</th>
+            <th>MP4</th>
+            <th>Final (%)</th>
+            <th>Final weight (%)</th>
+            <th>Year avg</th>
+            <th>Weighted year avg</th>
+            <th>Manage MPs</th>
+          </tr>
+        </thead>
+        <tbody id="classTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Quick “What do I need on this test?”</h2>
+      <p class="small">Pick a class and category, enter current stats and target MP, and it will tell you what you need on the next test.</p>
+      <div class="row">
+        <div>
+          <label>Class</label>
+          <select id="needClass"></select>
+        </div>
+        <div>
+          <label>Marking Period</label>
+          <select id="needMP">
+            <option value="mp2">MP2</option>
+            <option value="mp3">MP3</option>
+            <option value="mp4">MP4</option>
+          </select>
+        </div>
+        <div>
+          <label>Category</label>
+          <select id="needCategory">
+            <option value="tests">Test/Project</option>
+            <option value="quizzes">Quiz</option>
+            <option value="homework">Homework</option>
+            <option value="participation">Participation</option>
+            <option value="labs">Lab</option>
+          </select>
+        </div>
+        <div>
+          <label>Current earned (this category)</label>
+          <input type="number" id="needEarned" value="0">
+        </div>
+        <div>
+          <label>Current possible (this category)</label>
+          <input type="number" id="needPossible" value="0">
+        </div>
+        <div>
+          <label>Upcoming test points</label>
+          <input type="number" id="needUpcoming" value="100">
+        </div>
+        <div>
+          <label>Target MP overall (%)</label>
+          <input type="number" id="needTargetMP" value="75">
+        </div>
+      </div>
+      <button onclick="calcNeededOnTest()">Calculate needed score</button>
+      <p id="needResult"></p>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="assistant-header">Planner Assistant</div>
+    <div class="assistant-body" id="assistantBody">
+      <div class="msg-bot"><span>Ask me things like:<br>- "What is my current GPA?"<br>- "What is my Spanish MP2?"<br>- "What do I need in APUSH MP3?"</span></div>
+    </div>
+    <div class="assistant-input">
+      <textarea id="assistantInput" rows="2" style="width:100%; box-sizing:border-box;" placeholder="Type a question about your grades..."></textarea>
+      <button onclick="handleAssistant()">Ask</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="mpModalBackdrop">
+  <div class="modal">
+    <h3 id="mpModalTitle"></h3>
+    <p class="small">Add assignments by category. This marking period’s grade updates automatically.</p>
+    <div id="mpCategories"></div>
+    <button onclick="closeMPModal()">Close</button>
+  </div>
+</div>
+
+<script>
+const TARGET_GPA = 91;
+
+const classes = [
+  {
+    id: 'micro',
+    name: 'AP Micro',
+    level: 'ap',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 0,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 30, quizzes: 25, tests: 35, participation: 10 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [] }
+    }
+  },
+  {
+    id: 'spanish',
+    name: 'Spanish III',
+    level: 'regular',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 0,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 10, quizzes: 25, tests: 40, participation: 25 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [] }
+    }
+  },
+  {
+    id: 'chem',
+    name: 'Honors Chemistry',
+    level: 'honors',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 0,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 10, quizzes: 20, tests: 45, labs: 25, participation: 0 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], labs: [], participation: [] },
+      mp3: { homework: [], quizzes: [], tests: [], labs: [], participation: [] },
+      mp4: { homework: [], quizzes: [], tests: [], labs: [], participation: [] }
+    }
+  },
+  {
+    id: 'precalc',
+    name: 'Honors Precalculus',
+    level: 'honors',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 0,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 15, quizzes: 0, tests: 75, participation: 10, labs: 0 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [] }
+    }
+  },
+  {
+    id: 'apush',
+    name: 'APUSH',
+    level: 'ap',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 0,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 20, tests: 75, participation: 5, quizzes: 0, labs: 0 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [] }
+    }
+  },
+  {
+    id: 'ela',
+    name: 'Honors ELA II',
+    level: 'honors',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 97.2,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 100, quizzes: 0, tests: 0, participation: 0, labs: 0 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [] }
+    }
+  },
+  {
+    id: 'cea',
+    name: 'PLTW CEA',
+    level: 'honors',
+    finalWeight: 10,
+    mp1: 0,
+    mp2: 100,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { homework: 10, tests: 25, classwork: 15, participation: 10, project: 25, quizzes: 15, labs: 0 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [], classwork: [], project: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [], classwork: [], project: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [], classwork: [], project: [] }
+    }
+  },
+  {
+    id: 'gym',
+    name: 'Strength/Health',
+    level: 'regular',
+    finalWeight: 0,
+    mp1: 0,
+    mp2: 94.1,
+    mp3: 0,
+    mp4: 0,
+    finalExam: 0,
+    weights: { tests: 50, participation: 50, homework: 0, quizzes: 0, labs: 0 },
+    mpAssignments: {
+      mp2: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp3: { homework: [], quizzes: [], tests: [], participation: [], labs: [] },
+      mp4: { homework: [], quizzes: [], tests: [], participation: [], labs: [] }
+    }
+  }
+];
+
+let currentMPClassId = null;
+let currentMPKey = null;
+
+function renderClasses() {
+  const tbody = document.getElementById('classTableBody');
+  tbody.innerHTML = '';
+  classes.forEach(cls => {
+    const mp2 = calcMPGrade(cls, 'mp2');
+    const mp3 = calcMPGrade(cls, 'mp3');
+    const mp4 = calcMPGrade(cls, 'mp4');
+
+    const yearAvg = calcYearAverage(cls, mp2, mp3, mp4);
+    const weighted = calcWeightedYearAverage(cls, yearAvg);
+
+    const mp1Input = `<input type="number" value="${cls.mp1}" onchange="updateMPField(this,'${cls.id}','mp1')">`;
+    const finalInput = `<input type="number" value="${cls.finalExam}" onchange="updateMPField(this,'${cls.id}','finalExam')">`;
+    const finalWInput = `<input type="number" value="${cls.finalWeight}" onchange="updateMPField(this,'${cls.id}','finalWeight')">`;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${cls.name}</td>
+      <td>${cls.level.toUpperCase()}</td>
+      <td>${mp1Input}</td>
+      <td><span class="highlight">${mp2.toFixed(1)}</span></td>
+      <td><span class="highlight">${mp3.toFixed(1)}</span></td>
+      <td><span class="highlight">${mp4.toFixed(1)}</span></td>
+      <td>${finalInput}</td>
+      <td>${finalWInput}</td>
+      <td>${isNaN(yearAvg) ? '' : yearAvg.toFixed(1)}</td>
+      <td>${isNaN(weighted) ? '' : weighted.toFixed(1)}</td>
+      <td>
+        <button onclick="openMPModal('${cls.id}','mp2')">MP2</button>
+        <button onclick="openMPModal('${cls.id}','mp3')">MP3</button>
+        <button onclick="openMPModal('${cls.id}','mp4')">MP4</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  renderOverallGPA();
+  renderNeedClassOptions();
+}
+
+function updateMPField(input, classId, field) {
+  const cls = classes.find(c => c.id === classId);
+  const val = parseFloat(input.value || 0);
+  if (field === 'finalWeight') cls.finalWeight = val;
+  else cls[field] = val;
+  renderClasses();
+}
+
+function calcMPGrade(cls, mpKey) {
+  const w = cls.weights || {};
+  const cats = cls.mpAssignments[mpKey];
+
+  let total = 0;
+  let weightSum = 0;
+
+  function catAvg(cat) {
+    const arr = cats[cat] || [];
+    if (!arr.length) return null;
+    let e = 0, p = 0;
+    arr.forEach(a => { e += a.earned; p += a.possible; });
+    if (p === 0) return null;
+    return (e / p) * 100;
+  }
+
+  const mapping = Object.keys(w);
+  mapping.forEach(cat => {
+    const wt = w[cat];
+    if (!wt) return;
+    const avg = catAvg(cat);
+    if (avg !== null) {
+      total += avg * (wt / 100);
+      weightSum += wt;
+    }
+  });
+
+  if (weightSum === 0) {
+    if (mpKey === 'mp2') return cls.mp2 || 0;
+    if (mpKey === 'mp3') return cls.mp3 || 0;
+    if (mpKey === 'mp4') return cls.mp4 || 0;
+    return 0;
+  } else {
+    return total;
+  }
+}
+
+function calcYearAverage(cls, mp2, mp3, mp4) {
+  const fw = cls.finalWeight || 0;
+  const mpWeight = (100 - fw) / 4;
+  const mp1 = cls.mp1 || 0;
+  const finalExam = cls.finalExam || 0;
+
+  const total =
+    mp1 * mpWeight +
+    mp2 * mpWeight +
+    mp3 * mpWeight +
+    mp4 * mpWeight +
+    finalExam * fw;
+
+  return total / 100;
+}
+
+function calcWeightedYearAverage(cls, yearAvg) {
+  let bump = 0;
+  if (cls.level === 'ap') bump = 10;
+  else if (cls.level === 'honors') bump = 8;
+  let w = yearAvg + bump;
+  if (w > 100) w = 100;
+  return w;
+}
+
+function renderOverallGPA() {
+  let sum = 0;
+  let count = 0;
+  classes.forEach(cls => {
+    const mp2 = calcMPGrade(cls, 'mp2');
+    const mp3 = calcMPGrade(cls, 'mp3');
+    const mp4 = calcMPGrade(cls, 'mp4');
+    const yearAvg = calcYearAverage(cls, mp2, mp3, mp4);
+    const weighted = calcWeightedYearAverage(cls, yearAvg);
+    if (!isNaN(weighted)) {
+      sum += weighted;
+      count++;
+    }
+  });
+  if (!count) {
+    document.getElementById('overallGPA').textContent = 'No classes yet.';
+    return;
+  }
+  const gpa = sum / count;
+  let msg = `Current weighted average: <span class="highlight">${gpa.toFixed(1)}</span>. `;
+  if (gpa >= TARGET_GPA) {
+    msg += `You are at or above your target cap of ${TARGET_GPA}.`;
+  } else {
+    msg += `You are <span class="danger">${(TARGET_GPA - gpa).toFixed(1)}</span> points below your target cap of ${TARGET_GPA}.`;
+  }
+  document.getElementById('overallGPA').innerHTML = msg;
+}
+
+function openMPModal(classId, mpKey) {
+  currentMPClassId = classId;
+  currentMPKey = mpKey;
+  const cls = classes.find(c => c.id === classId);
+  const label = mpKey.toUpperCase();
+  document.getElementById('mpModalTitle').textContent = `${cls.name} — ${label}`;
+
+  const container = document.getElementById('mpCategories');
+  container.innerHTML = '';
+
+  const cats = Object.keys(cls.weights);
+  cats.forEach(cat => {
+    const block = document.createElement('div');
+    block.className = 'cat-block';
+    const nice = cat[0].toUpperCase() + cat.slice(1);
+    block.innerHTML = `
+      <h4>${nice} (${cls.weights[cat]}%)</h4>
+      <div>
+        <label style="display:inline-block;font-size:0.8rem;">Earned</label>
+        <input type="number" style="width:70px;font-size:0.8rem;" id="add_${mpKey}_${cat}_earned">
+        <label style="display:inline-block;font-size:0.8rem;">Possible</label>
+        <input type="number" style="width:70px;font-size:0.8rem;" id="add_${mpKey}_${cat}_possible">
+        <button onclick="addMPAssignment('${classId}','${mpKey}','${cat}')">Add</button>
+      </div>
+      <div id="list_${mpKey}_${cat}" class="cat-assign"></div>
+    `;
+    container.appendChild(block);
+    renderMPAssignmentsList(classId, mpKey, cat);
+  });
+
+  document.getElementById('mpModalBackdrop').style.display = 'flex';
+}
+
+function closeMPModal() {
+  document.getElementById('mpModalBackdrop').style.display = 'none';
+  currentMPClassId = null;
+  currentMPKey = null;
+  renderClasses();
+}
+
+function addMPAssignment(classId, mpKey, cat) {
+  const cls = classes.find(c => c.id === classId);
+  const earnedInput = document.getElementById(`add_${mpKey}_${cat}_earned`);
+  const possibleInput = document.getElementById(`add_${mpKey}_${cat}_possible`);
+  const earned = parseFloat(earnedInput.value || 0);
+  const possible = parseFloat(possibleInput.value || 0);
+  if (earned < 0 || possible <= 0) return;
+  cls.mpAssignments[mpKey][cat] = cls.mpAssignments[mpKey][cat] || [];
+  cls.mpAssignments[mpKey][cat].push({ earned, possible });
+  earnedInput.value = '';
+  possibleInput.value = '';
+  renderMPAssignmentsList(classId, mpKey, cat);
+  renderClasses();
+}
+
+function renderMPAssignmentsList(classId, mpKey, cat) {
+  const cls = classes.find(c => c.id === classId);
+  const listDiv = document.getElementById(`list_${mpKey}_${cat}`);
+  if (!listDiv) return;
+  const arr = cls.mpAssignments[mpKey][cat] || [];
+  if (!arr.length) {
+    listDiv.textContent = 'No assignments yet.';
+    return;
+  }
+  let html = '';
+  let e = 0, p = 0;
+  arr.forEach((a, idx) => {
+    e += a.earned;
+    p += a.possible;
+    html += `#${idx+1}: ${a.earned}/${a.possible} (${(a.earned/a.possible*100).toFixed(1)}%)<br>`;
+  });
+  if (p > 0) {
+    html += `<strong>Category avg:</strong> ${(e/p*100).toFixed(1)}%`;
+  }
+  listDiv.innerHTML = html;
+}
+
+function renderNeedClassOptions() {
+  const sel = document.getElementById('needClass');
+  sel.innerHTML = '';
+  classes.forEach(cls => {
+    const opt = document.createElement('option');
+    opt.value = cls.id;
+    opt.textContent = cls.name;
+    sel.appendChild(opt);
+  });
+}
+
+function calcNeededOnTest() {
+  const classId = document.getElementById('needClass').value;
+  const mpKey = document.getElementById('needMP').value;
+  const cat = document.getElementById('needCategory').value;
+  const cls = classes.find(c => c.id === classId);
+  const w = cls.weights[cat] || 0;
+  if (!w) {
+    document.getElementById('needResult').textContent = 'This class does not use that category.';
+    return;
+  }
+
+  const curEarned = parseFloat(document.getElementById('needEarned').value || 0);
+  const curPossible = parseFloat(document.getElementById('needPossible').value || 0);
+  const upcoming = parseFloat(document.getElementById('needUpcoming').value || 0);
+  const targetMP = parseFloat(document.getElementById('needTargetMP').value || 0);
+
+  const cats = cls.mpAssignments[mpKey];
+  function catStats(c) {
+    const arr = cats[c] || [];
+    let e = 0, p = 0;
+    arr.forEach(a => { e += a.earned; p += a.possible; });
+    return { e, p };
+  }
+
+  const allCats = Object.keys(cls.weights);
+  let base = 0;
+  allCats.forEach(c => {
+    const wt = cls.weights[c];
+    if (!wt) return;
+    if (c === cat) return;
+    const { e, p } = catStats(c);
+    if (p > 0) {
+      base += (e/p*100) * (wt/100);
+    }
+  });
+
+  const thisW = w;
+  const neededCatAvg = (targetMP - base) / (thisW/100);
+
+  const newEarnedNeeded = neededCatAvg/100 * (curPossible + upcoming);
+  const neededOnUpcoming = newEarnedNeeded - curEarned;
+  const neededPercent = neededOnUpcoming / upcoming * 100;
+
+  let msg = `In ${cls.name}, ${mpKey.toUpperCase()} ${cat} category: `;
+  if (neededPercent > 100) {
+    msg += `you would need ${neededPercent.toFixed(1)}% on the upcoming assessment (above 100%) to reach ${targetMP}% in that marking period.`;
+  } else if (neededPercent <= 0) {
+    msg += `you already have enough; even a 0 would keep you at or above ${targetMP}% in that marking period.`;
+  } else {
+    msg += `you need about ${neededPercent.toFixed(1)}% on the upcoming assessment to reach ${targetMP}% in that marking period.`;
+  }
+  document.getElementById('needResult').textContent = msg;
+}
+
+function handleAssistant() {
+  const input = document.getElementById('assistantInput');
+  const text = input.value.trim();
+  if (!text) return;
+  appendAssistantMessage('user', text);
+  input.value = '';
+  const reply = generateAssistantReply(text);
+  appendAssistantMessage('bot', reply);
+}
+
+function appendAssistantMessage(who, text) {
+  const body = document.getElementById('assistantBody');
+  const div = document.createElement('div');
+  div.className = who === 'user' ? 'msg-user' : 'msg-bot';
+  div.innerHTML = `<span>${text}</span>`;
+  body.appendChild(div);
+  body.scrollTop = body.scrollHeight;
+}
+
+function generateAssistantReply(text) {
+  const lower = text.toLowerCase();
+
+  if (lower.includes('gpa')) {
+    let sum = 0, count = 0;
+    classes.forEach(cls => {
+      const mp2 = calcMPGrade(cls, 'mp2');
+      const mp3 = calcMPGrade(cls, 'mp3');
+      const mp4 = calcMPGrade(cls, 'mp4');
+      const yearAvg = calcYearAverage(cls, mp2, mp3, mp4);
+      const weighted = calcWeightedYearAverage(cls, yearAvg);
+      if (!isNaN(weighted)) { sum += weighted; count++; }
+    });
+    if (!count) return 'You don’t have any classes with data yet.';
+    const gpa = sum / count;
+    let msg = `Your current weighted average is ${gpa.toFixed(1)}. `;
+    if (gpa >= TARGET_GPA) msg += `You are at or above your 91 target cap.`;
+    else msg += `You are about ${(TARGET_GPA - gpa).toFixed(1)} points below your 91 target cap.`;
+    return msg;
+  }
+
+  const classMatch = classes.find(cls => lower.includes(cls.name.toLowerCase().split(' ')[0]));
+  if (classMatch && lower.includes('mp2')) {
+    const mp2 = calcMPGrade(classMatch, 'mp2');
+    return `${classMatch.name} MP2 is currently about ${mp2.toFixed(1)}%.`;
+  }
+  if (classMatch && lower.includes('mp3')) {
+    const mp3 = calcMPGrade(classMatch, 'mp3');
+    return `${classMatch.name} MP3 is currently about ${mp3.toFixed(1)}%.`;
+  }
+  if (classMatch && lower.includes('mp4')) {
+    const mp4 = calcMPGrade(classMatch, 'mp4');
+    return `${classMatch.name} MP4 is currently about ${mp4.toFixed(1)}%.`;
+  }
+
+  if (lower.includes('what do i need') || lower.includes('what do i have to get')) {
+    return 'Use the "Quick What do I need on this test?" box: pick class, MP, category, and target, then I’ll tell you the exact percent you need.';
+  }
+
+  return 'I can answer questions about your GPA, MP2/MP3/MP4 for each class, and what you need on tests. Try asking: "What is my current GPA?" or "What is my APUSH MP2?"';
+}
+
+renderClasses();
+</script>
+
+</body>
+</html>
